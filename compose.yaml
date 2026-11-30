@@ -1,0 +1,31 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: carpool
+      POSTGRES_USER: carpool
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?задайте DB_PASSWORD в файле .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U carpool -d carpool"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: postgresql://db:5432/carpool
+      DB_USER: carpool
+      DB_PASSWORD: ${DB_PASSWORD:?задайте DB_PASSWORD в файле .env}
+      JWT_SECRET: ${JWT_SECRET:?задайте JWT_SECRET в файле .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5500,http://127.0.0.1:5500}
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

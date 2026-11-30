@@ -1,0 +1,13 @@
+{
+  "name": "Поиск попутчиков",
+  "short_name": "Попутчики",
+  "description": "Поиск и бронирование мест в попутных поездках",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F4F6FB",
+  "theme_color": "#2B3A67",
+  "lang": "ru",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

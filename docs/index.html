@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Поиск попутчиков</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2B3A67}a:hover{color:#1B2548}
+</style>
+</head>
+<body>
+<div style="font-family: Inter, Arial, sans-serif; color: #1F2430; background: #F7F8FC; line-height: 1.55">
+
+<header style="background: #2B3A67; color: #FFFFFF">
+<div style="max-width: 1120px; margin: 0 auto; padding: 20px 24px; display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; align-items: center">
+<span style="font-weight: 800; font-size: 20px; letter-spacing: 0.01em">Поиск попутчиков</span>
+<span style="font-size: 14px; color: #DCE2F2">Курсовая работа · РТУ МИРЭА · 2026</span>
+</div>
+</header>
+
+<main>
+<section style="background: #2B3A67; color: #FFFFFF">
+<div style="max-width: 1120px; margin: 0 auto; padding: 72px 24px 80px">
+<p style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #F0B94A">MVP · веб-приложение</p>
+<h1 style="margin: 0 0 20px; font-size: 56px; line-height: 1.08; font-weight: 800; max-width: 760px">Находите попутчиков и бронируйте места в поездках</h1>
+<p style="margin: 0 0 48px; font-size: 20px; max-width: 680px; color: #DCE2F2">Водитель создаёт поездку: откуда, куда, когда и сколько мест. Пассажир ищет по маршруту и дате и занимает место. Работает в браузере на телефоне и на компьютере, ничего устанавливать не нужно.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px; border-top: 1px solid #5B6A99; padding-top: 32px">
+<div><div style="font-size: 44px; font-weight: 800; color: #F0B94A; line-height: 1.1">5</div><div style="font-size: 15px; color: #DCE2F2">экранов интерфейса</div></div>
+<div><div style="font-size: 44px; font-weight: 800; color: #F0B94A; line-height: 1.1">12</div><div style="font-size: 15px; color: #DCE2F2">адресов REST API</div></div>
+<div><div style="font-size: 44px; font-weight: 800; color: #F0B94A; line-height: 1.1">19</div><div style="font-size: 15px; color: #DCE2F2">автотестов сервера</div></div>
+<div><div style="font-size: 44px; font-weight: 800; color: #F0B94A; line-height: 1.1">0</div><div style="font-size: 15px; color: #DCE2F2">внешних библиотек в клиенте</div></div>
+</div>
+</div>
+</section>
+
+<section style="max-width: 1120px; margin: 0 auto; padding: 72px 24px 24px">
+<h2 style="margin: 0 0 8px; font-size: 36px; font-weight: 800; color: #1B2548">Как это работает</h2>
+<p style="margin: 0 0 32px; font-size: 18px; color: #4A5163; max-width: 640px">Три шага от пустой страницы до забронированного места.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px">
+<article style="background: #FFFFFF; border: 1px solid #D5DAE5; border-radius: 12px; padding: 28px">
+<div style="font-size: 40px; font-weight: 800; color: #B87A00; line-height: 1">1</div>
+<h3 style="margin: 12px 0 8px; font-size: 22px; color: #1B2548">Водитель создаёт поездку</h3>
+<p style="margin: 0; color: #4A5163">Указывает маршрут, дату и время, число мест и цену. Форма сама проверяет поля и подсказывает, что исправить.</p>
+</article>
+<article style="background: #FFFFFF; border: 1px solid #D5DAE5; border-radius: 12px; padding: 28px">
+<div style="font-size: 40px; font-weight: 800; color: #B87A00; line-height: 1">2</div>
+<h3 style="margin: 12px 0 8px; font-size: 22px; color: #1B2548">Пассажир ищет по маршруту</h3>
+<p style="margin: 0; color: #4A5163">Вводит «откуда», «куда» и дату и сразу видит подходящие поездки со свободными местами.</p>
+</article>
+<article style="background: #FFFFFF; border: 1px solid #D5DAE5; border-radius: 12px; padding: 28px">
+<div style="font-size: 40px; font-weight: 800; color: #B87A00; line-height: 1">3</div>
+<h3 style="margin: 12px 0 8px; font-size: 22px; color: #1B2548">Бронирует место</h3>
+<p style="margin: 0; color: #4A5163">Сервер не даёт занять больше мест, чем свободно, и не пускает двух бронирований одного пассажира на одну поездку.</p>
+</article>
+</div>
+</section>
+
+<section style="max-width: 1120px; margin: 0 auto; padding: 56px 24px 24px">
+<h2 style="margin: 0 0 32px; font-size: 36px; font-weight: 800; color: #1B2548">Что внутри</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px">
+<article style="background: #FFFFFF; border: 1px solid #D5DAE5; border-radius: 12px; padding: 28px">
+<h3 style="margin: 0 0 12px; font-size: 22px; color: #1B2548">Клиент</h3>
+<ul style="margin: 0; padding-left: 20px; color: #4A5163">
+<li style="margin-bottom: 8px">HTML, CSS и JavaScript без фреймворков, запросы через fetch</li>
+<li style="margin-bottom: 8px">Адаптивная вёрстка по подходу mobile first</li>
+<li style="margin-bottom: 8px">Для каждого запроса видно состояние: загрузка, успех или ошибка</li>
+<li>Доступность: видимый фокус, подписи полей, работа с клавиатуры</li>
+</ul>
+</article>
+<article style="background: #FFFFFF; border: 1px solid #D5DAE5; border-radius: 12px; padding: 28px">
+<h3 style="margin: 0 0 12px; font-size: 22px; color: #1B2548">Сервер</h3>
+<ul style="margin: 0; padding-left: 20px; color: #4A5163">
+<li style="margin-bottom: 8px">Python и Flask, данные хранятся в PostgreSQL 16</li>
+<li style="margin-bottom: 8px">Вход по токену JWT, пароли хранятся только в виде солёного хеша</li>
+<li style="margin-bottom: 8px">Запуск базы и сервера одной командой через Docker Compose</li>
+<li>Защита от двойного бронирования: блокировка поездки в транзакции</li>
+</ul>
+</article>
+</div>
+</section>
+
+<section style="max-width: 1120px; margin: 0 auto; padding: 56px 24px 72px">
+<h2 style="margin: 0 0 20px; font-size: 28px; font-weight: 800; color: #1B2548">Технологии</h2>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px">
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">HTML</li>
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">CSS</li>
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">JavaScript</li>
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">Python</li>
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">Flask</li>
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">PostgreSQL</li>
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">JWT</li>
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">Docker</li>
+<li style="background: #E7ECF7; color: #1B2548; border-radius: 999px; padding: 8px 18px; font-weight: 600">REST API</li>
+</ul>
+</section>
+</main>
+
+<footer style="background: #1B2548; color: #FFFFFF">
+<div style="max-width: 1120px; margin: 0 auto; padding: 48px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 32px">
+<div>
+<h2 style="margin: 0 0 12px; font-size: 20px; color: #F0B94A">Автор</h2>
+<p style="margin: 0; color: #DCE2F2">Минеев И. С.<br>Группа ИКБО-63-24<br>РТУ МИРЭА, курсовая работа «Разработка MVP ИТ-продукта»</p>
+</div>
+<div>
+<h2 style="margin: 0 0 12px; font-size: 20px; color: #F0B94A">Ссылки</h2>
+<p style="margin: 0; color: #DCE2F2">Репозиторий: [ссылка на GitHub]<br>Демо-версия: <a href="app/" style="color: #F0B94A">открыть приложение</a></p>
+</div>
+</div>
+</footer>
+
+</div>
+</body>
+</html>

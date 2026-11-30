@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Поиск попутчиков</title>
+  <meta name="description" content="Поиск и бронирование мест в попутных поездках между городами">
+  <meta name="theme-color" content="#2B3A67">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#app">Перейти к содержимому</a>
+
+  <div id="demo-banner" class="demo-banner" hidden>
+    Демо-режим: сервер не используется, данные хранятся только в этой вкладке.
+    Вход: demo@example.com / Passw0rd123
+  </div>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#/search">
+        <img src="icon.svg" alt="" width="32" height="32">
+        <span>Поиск попутчиков</span>
+      </a>
+      <nav aria-label="Основное меню">
+        <ul class="nav-list">
+          <li><a href="#/search" data-route="/search" data-auth>Поиск</a></li>
+          <li><a href="#/new" data-route="/new" data-auth>Создать поездку</a></li>
+          <li><a href="#/mine" data-route="/mine" data-auth>Мои поездки</a></li>
+          <li><button type="button" id="logout" class="nav-button" data-auth>Выйти</button></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app" class="container" tabindex="-1">
+    <p class="state" role="status">Загрузка…</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Курсовая работа «Разработка MVP ИТ-продукта», 2026</p>
+      <p id="server-status" role="status">Сервер: проверка…</p>
+    </div>
+  </footer>
+
+  <noscript><p class="container">Для работы приложения нужен включённый JavaScript.</p></noscript>
+
+  <script src="config.js"></script>
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
