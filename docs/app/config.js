@@ -1,10 +1,11 @@
-// Настройки клиента. Меняются только здесь.
-window.APP_CONFIG = {
-  // Адрес серверной части (Ktor из этапа 2), без слеша в конце.
-  API_BASE_URL: 'http://localhost:8080',
+(function () {
+  const host = window.location.hostname;
+  const isLocal = host === 'localhost' || host === '127.0.0.1';
 
-  // true  = демо-режим: сервер не нужен, данные хранятся в памяти страницы.
-  //         Нужен для публикации на GitHub Pages, где своего сервера нет.
-  // false = реальные запросы к API_BASE_URL (для скриншотов и защиты).
-  DEMO_MODE: false,
-};
+  window.APP_CONFIG = {
+    API_BASE_URL: isLocal
+      ? 'http://localhost:8080'
+      : 'https://carpool-mvp-api.onrender.com',
+    DEMO_MODE: false,
+  };
+})();

@@ -57,7 +57,28 @@
       comment: pick(t, ['comment', 'tripComment', 'trip_comment']),
       status: pick(t, ['status']),
       driverName: pick(t, ['driverName', 'driver_name']) || driver.name,
+      driverAbout: pick(t, ['driverAbout', 'driver_about']),
+      driverRating: pick(t, ['driverRating', 'driver_rating']),
+      driverReviewCount: pick(t, ['driverReviewCount', 'driver_reviews']) || 0,
+      // Эти поля сервер присылает только в карточке поездки и только участникам брони (US-10).
+      // undefined = поля нет (контакт скрыт), null/'' = участник, но контакт не указан.
+      driverContact: t.driverContact,
+      isDriver: t.isDriver === true,
+      mySeats: pick(t, ['mySeats']),
+      hasReviewed: t.hasReviewed === true,
+      passengers: Array.isArray(t.passengers)
+        ? t.passengers.map((p) => ({ name: p.name, contact: p.contact || '', seats: p.seats }))
+        : undefined,
     };
+  }
+  function normalizeProfile(p) {
+    return { name: (p && p.name) || '', email: (p && p.email) || '', contact: (p && p.contact) || '', about: (p && p.about) || '' };
+  }
+  // Время выезда в фильтре вводят по местному времени, сервер ждёт UTC
+  function localToIso(date, hhmm) {
+    if (!date || !hhmm) return '';
+    const d = new Date(date + 'T' + hhmm);
+    return isNaN(d) ? '' : d.toISOString();
   }
   function asList(data, extraKeys) {
     if (Array.isArray(data)) return data;
@@ -141,8 +162,20 @@
       session.set({ token: data.token, name: userName(data, d.email) });
     },
     async searchTrips(q) {
-      const data = await request('GET', '/trips/search', { query: { from: q.from, to: q.to, date: q.date } });
+      const query = { from: q.from, to: q.to, date: q.date };
+      if (q.sort && q.sort !== 'time') query.sort = q.sort;
+      if (q.minSeats) query.minSeats = q.minSeats;
+      if (q.maxPrice !== undefined && q.maxPrice !== '') query.maxPrice = q.maxPrice;
+      query.departAfter = localToIso(q.date, q.timeFrom);
+      query.departBefore = localToIso(q.date, q.timeTo);
+      const data = await request('GET', '/trips/search', { query });
       return asList(data).map(normalizeTrip);
+    },
+    async getProfile() { return normalizeProfile(await request('GET', '/me')); },
+    async updateProfile(d) {
+      const p = normalizeProfile(await request('PATCH', '/me', { body: { name: d.name, contact: d.contact, about: d.about } }));
+      session.set({ token: session.token, name: p.name });
+      return p;
     },
     async getTrip(id) { return normalizeTrip(await request('GET', '/trips/' + encodeURIComponent(id))); },
     async createTrip(d) { return normalizeTrip(await request('POST', '/trips', { body: tripBody(d) })); },
@@ -153,6 +186,10 @@
     async deleteTrip(id) { await request('DELETE', '/trips/' + encodeURIComponent(id)); },
     async myTrips() { return asList(await request('GET', '/me/trips')).map(normalizeTrip); },
     async myBookings() { return asList(await request('GET', '/me/bookings'), ['bookings']).map(normalizeBooking); },
+    async getReviews(id) { return asList(await request('GET', '/trips/' + encodeURIComponent(id) + '/reviews')); },
+    async addReview(id, d) { return request('POST', '/trips/' + encodeURIComponent(id) + '/reviews', { body: d }); },
+    async notifications() { return asList(await request('GET', '/me/notifications')); },
+    async readNotification(id) { return request('PATCH', '/me/notifications/' + encodeURIComponent(id) + '/read', { body: {} }); },
   };
 
   /* ---------- Демо-режим (без сервера, данные в памяти) ---------- */
@@ -163,8 +200,8 @@
     const localDate = (iso) => { const d = new Date(iso); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
     const users = [
-      { id: 1, email: 'demo@example.com', name: 'Демо Пользователь', password: 'Passw0rd123' },
-      { id: 2, email: 'anna@example.com', name: 'Анна', password: 'Passw0rd123' },
+      { id: 1, email: 'demo@example.com', name: 'Демо Пользователь', password: 'Passw0rd123', contact: '', about: '' },
+      { id: 2, email: 'anna@example.com', name: 'Анна', password: 'Passw0rd123', contact: '@anna_drive', about: 'Езжу Москва — Тула по будням, не курю, музыка тихо.' },
     ];
     const trips = [
       { id: 1, driverId: 2, fromCity: 'Москва', toCity: 'Тула', departureAt: at(1, 9), seatsTotal: 3, price: 500, comment: 'Без багажа', status: 'ACTIVE' },
@@ -173,6 +210,9 @@
       { id: 4, driverId: 1, fromCity: 'Тула', toCity: 'Москва', departureAt: at(3, 17), seatsTotal: 3, price: null, comment: 'Ваша поездка для примера', status: 'ACTIVE' },
     ];
     const bookings = [];
+    const reviews = [];
+    const notifications = [];
+    let nextNotificationId = 1;
     let nextTripId = 5;
 
     const me = () => {
@@ -186,7 +226,25 @@
     const view = (t) => Object.assign({}, t, {
       seatsFree: t.seatsTotal - seatsBooked(t.id),
       driverName: (users.find((u) => u.id === t.driverId) || {}).name,
+      driverAbout: (users.find((u) => u.id === t.driverId) || {}).about || undefined,
+      driverRating: (() => { const rs = reviews.filter((r) => r.driverId === t.driverId); return rs.length ? Math.round(rs.reduce((a, r) => a + r.rating, 0) / rs.length * 100) / 100 : null; })(),
+      driverReviewCount: reviews.filter((r) => r.driverId === t.driverId).length,
     });
+    // Контакты видят только участники брони — те же правила, что на сервере
+    const viewFor = (t, u) => {
+      const v = view(t);
+      v.isDriver = t.driverId === u.id;
+      const mine = bookings.find((b) => b.tripId === t.id && b.passengerId === u.id);
+      v.mySeats = mine ? mine.seats : undefined;
+      if (mine) v.driverContact = (users.find((x) => x.id === t.driverId) || {}).contact || null;
+      if (v.isDriver) {
+        v.passengers = bookings.filter((b) => b.tripId === t.id).map((b) => {
+          const p = users.find((x) => x.id === b.passengerId) || {};
+          return { name: p.name, contact: p.contact || '', seats: b.seats };
+        });
+      }
+      return v;
+    };
     const findTrip = (id) => {
       const t = trips.find((x) => x.id === Number(id));
       if (!t) throw new ApiError(404, 'Поездка не найдена.');
@@ -200,7 +258,7 @@
         const email = String(d.email).trim().toLowerCase();
         if (users.some((u) => u.email === email)) throw new ApiError(409, 'Пользователь с таким email уже существует.');
         if (!d.password || d.password.length < 8) throw new ApiError(422, 'Пароль должен быть не короче 8 символов.');
-        users.push({ id: users.length + 1, email, name: d.name, password: d.password });
+        users.push({ id: users.length + 1, email, name: d.name, password: d.password, contact: '', about: '' });
       },
       async login(d) {
         await wait(LATENCY);
@@ -211,11 +269,31 @@
       async searchTrips(q) {
         await wait(LATENCY); me();
         const norm = (s) => String(s || '').trim().toLowerCase();
-        return trips.map(view).filter((t) =>
+        const after = localToIso(q.date, q.timeFrom); const before = localToIso(q.date, q.timeTo);
+        let list = trips.map(view).filter((t) =>
           t.status === 'ACTIVE' && norm(t.fromCity) === norm(q.from) && norm(t.toCity) === norm(q.to) &&
           localDate(t.departureAt) === q.date && t.seatsFree > 0 && new Date(t.departureAt) > new Date());
+        if (q.minSeats) list = list.filter((t) => t.seatsFree >= Number(q.minSeats));
+        if (q.maxPrice !== undefined && q.maxPrice !== '') list = list.filter((t) => t.price != null && t.price <= Number(q.maxPrice));
+        if (after) list = list.filter((t) => new Date(t.departureAt) >= new Date(after));
+        if (before) list = list.filter((t) => new Date(t.departureAt) <= new Date(before));
+        const byTime = (a, b) => new Date(a.departureAt) - new Date(b.departureAt);
+        if (q.sort === 'price') list.sort((a, b) => ((a.price == null) - (b.price == null)) || ((a.price || 0) - (b.price || 0)) || byTime(a, b));
+        else list.sort(byTime);
+        return list;
       },
-      async getTrip(id) { await wait(LATENCY); me(); return view(findTrip(id)); },
+      async getTrip(id) { await wait(LATENCY); const u = me(); return viewFor(findTrip(id), u); },
+      async getProfile() { await wait(LATENCY); return normalizeProfile(me()); },
+      async updateProfile(d) {
+        await wait(LATENCY); const u = me();
+        const name = String(d.name || '').trim();
+        if (!name || name.length > 100) throw new ApiError(422, 'Имя: от 1 до 100 символов.');
+        if (String(d.contact || '').length > 100) throw new ApiError(422, 'Контакт: не длиннее 100 символов.');
+        if (String(d.about || '').length > 300) throw new ApiError(422, 'О себе: не длиннее 300 символов.');
+        u.name = name; u.contact = String(d.contact || '').trim(); u.about = String(d.about || '').trim();
+        session.set({ token: session.token, name: u.name });
+        return normalizeProfile(u);
+      },
       async createTrip(d) {
         await wait(LATENCY); const u = me();
         if (new Date(d.departureAt) <= new Date()) throw new ApiError(422, 'Дата отправления должна быть в будущем.');
@@ -231,6 +309,7 @@
         const free = t.seatsTotal - seatsBooked(t.id);
         if (seats > free) throw new ApiError(409, 'Недостаточно свободных мест: осталось ' + free + '.');
         bookings.push({ tripId: t.id, passengerId: u.id, seats });
+        notifications.unshift({ id: nextNotificationId++, userId: t.driverId, tripId: t.id, kind: 'NEW_BOOKING', message: u.name + ' забронировал(а) ' + seats + ' мест(а) в поездке', read: false, createdAt: new Date().toISOString() });
       },
       async cancelBooking(id) {
         await wait(LATENCY); const u = me();
@@ -249,6 +328,18 @@
         await wait(LATENCY); const u = me();
         return bookings.filter((b) => b.passengerId === u.id).map((b) => ({ tripId: b.tripId, seats: b.seats, trip: view(findTrip(b.tripId)) }));
       },
+      async getReviews(id) { await wait(LATENCY); return reviews.filter((r) => r.tripId === Number(id)).map((r) => Object.assign({}, r)); },
+      async addReview(id, d) {
+        await wait(LATENCY); const u = me(); const t = findTrip(id);
+        if (t.driverId === u.id || !bookings.some((b) => b.tripId === t.id && b.passengerId === u.id)) throw new ApiError(403, 'Отзыв доступен только пассажиру с бронью.');
+        if (new Date(t.departureAt) > new Date()) throw new ApiError(409, 'Отзыв можно оставить после времени поездки.');
+        if (reviews.some((r) => r.tripId === t.id && r.passengerId === u.id)) throw new ApiError(409, 'Вы уже оставили отзыв.');
+        if (!Number.isInteger(Number(d.rating)) || Number(d.rating) < 1 || Number(d.rating) > 5) throw new ApiError(422, 'Оценка должна быть от 1 до 5.');
+        const r = { id: reviews.length + 1, tripId: t.id, passengerId: u.id, driverId: t.driverId, rating: Number(d.rating), comment: String(d.comment || '').trim(), passengerName: u.name, createdAt: new Date().toISOString() };
+        reviews.push(r); notifications.unshift({ id: nextNotificationId++, userId: t.driverId, tripId: t.id, kind: 'NEW_REVIEW', message: u.name + ' оставил(а) отзыв о вашей поездке', read: false, createdAt: r.createdAt }); return r;
+      },
+      async notifications() { await wait(LATENCY); const u = me(); return notifications.filter((n) => n.userId === u.id).map((n) => Object.assign({}, n)); },
+      async readNotification(id) { await wait(LATENCY); const u = me(); const n = notifications.find((x) => x.id === Number(id) && x.userId === u.id); if (!n) throw new ApiError(404, 'Уведомление не найдено.'); n.read = true; },
     };
   })();
 

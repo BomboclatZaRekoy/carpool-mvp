@@ -4,18 +4,18 @@ from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
 from flask import Flask, g, jsonify, request
-from flask_swagger_ui import get_swaggerui_blueprint
 from werkzeug.exceptions import HTTPException
 
 from .config import Settings
 from .db import Database, from_db, to_db
 from .security import Passwords, Tokens
-from .openapi import SPEC
 
 MAX_SEATS = 8
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 BODY_ERROR = "Некорректное тело запроса: проверьте JSON и обязательные поля"
+SORTS = ("time", "price")
+MAX_PRICE = 100_000
 
 
 class ApiError(Exception):
@@ -100,6 +100,37 @@ def check_comment(comment):
         raise bad("Комментарий: не длиннее 500 символов")
 
 
+def optional_text(value, label, max_len):
+    """Необязательное текстовое поле профиля: пустая строка означает «очистить»."""
+    if value is None:
+        return None
+    t = value.strip()
+    if len(t) > max_len:
+        raise bad(f"{label}: не длиннее {max_len} символов")
+    return t
+
+
+def query_int(name: str, label: str, low: int, high: int):
+    """Необязательный целый параметр строки запроса."""
+    raw = request.args.get(name, "").strip()
+    if not raw:
+        return None
+    if not re.fullmatch(r"[0-9]{1,9}", raw) or not low <= int(raw) <= high:
+        raise bad(f"{label}: целое число от {low} до {high}")
+    return int(raw)
+
+
+def query_time(name: str):
+    """Необязательная граница времени выезда: дата и время с поясом, например ...T09:30:00Z."""
+    raw = request.args.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        return parse_departure(raw)
+    except ApiError:
+        raise bad(f"{name}: дата и время в формате UTC, например 2026-12-20T09:30:00Z")
+
+
 def trip_id_param(raw: str) -> int:
     if not re.fullmatch(r"[0-9]{1,9}", raw):
         raise bad("Некорректный id")
@@ -109,7 +140,10 @@ def trip_id_param(raw: str) -> int:
 # ---------------- запросы к БД ----------------
 
 TRIP_SELECT = ("SELECT t.id, t.driver_id, u.name AS driver_name, t.from_city, t.to_city, "
-               "t.departure_at, t.seats_total, t.price, t.trip_comment, t.status "
+               "t.departure_at, t.seats_total, t.price, t.trip_comment, t.status, "
+               "u.about AS driver_about, "
+               "(SELECT AVG(r.rating) FROM reviews r WHERE r.driver_id = t.driver_id) AS driver_rating, "
+               "(SELECT COUNT(*) FROM reviews r WHERE r.driver_id = t.driver_id) AS driver_reviews "
                "FROM trips t JOIN users u ON u.id = t.driver_id ")
 
 
@@ -133,6 +167,9 @@ def trip_json(row, booked: int) -> dict:
         "id": row["id"],
         "driverId": row["driver_id"],
         "driverName": row["driver_name"],
+        "driverAbout": row.get("driver_about"),
+        "driverRating": round(float(row["driver_rating"]), 2) if row.get("driver_rating") is not None else None,
+        "driverReviewCount": int(row.get("driver_reviews") or 0),
         "fromCity": row["from_city"],
         "toCity": row["to_city"],
         "departureAt": iso(from_db(row["departure_at"])),
@@ -159,6 +196,29 @@ def load_trip(tx, trip_id: int):
     return trip_json(row, booked_seats(tx, trip_id)) if row else None
 
 
+def with_participant_data(tx, trip: dict, user_id: int) -> dict:
+    """Дополняет карточку данными, которые зависят от того, кто смотрит (NFR-3).
+
+    Контакт водителя получает только пассажир с бронью, контакты пассажиров — только
+    водитель этой поездки. Остальные пользователи контактов не видят.
+    """
+    trip["isDriver"] = trip["driverId"] == user_id
+    mine = tx.one("SELECT seats FROM bookings WHERE trip_id = ? AND passenger_id = ?",
+                  (trip["id"], user_id))
+    trip["mySeats"] = mine["seats"] if mine else None
+    trip["hasReviewed"] = bool(tx.one("SELECT id FROM reviews WHERE trip_id = ? AND passenger_id = ?", (trip["id"], user_id)))
+    if mine:
+        driver = tx.one("SELECT contact FROM users WHERE id = ?", (trip["driverId"],))
+        trip["driverContact"] = driver["contact"]
+    if trip["isDriver"]:
+        rows = tx.all("SELECT u.name, u.contact, b.seats FROM bookings b "
+                      "JOIN users u ON u.id = b.passenger_id WHERE b.trip_id = ? "
+                      "ORDER BY b.created_at, b.id", (trip["id"],))
+        trip["passengers"] = [{"name": r["name"], "contact": r["contact"], "seats": r["seats"]}
+                              for r in rows]
+    return trip
+
+
 def lock_trip(tx, trip_id: int):
     """Блокируем строку поездки: одновременные запросы ставятся в очередь (риск R3)."""
     row = tx.one("SELECT * FROM trips WHERE id = ?" + tx.for_update, (trip_id,))
@@ -171,24 +231,6 @@ def lock_trip(tx, trip_id: int):
 
 def create_app(settings: Settings) -> Flask:
     app = Flask(__name__)
-    # Swagger UI и OpenAPI-схема доступны отдельно от бизнес-маршрутов.
-    swagger = get_swaggerui_blueprint(
-        "/docs",
-        "/openapi.json",
-        config={
-            "app_name": "Carpool API",
-            "persistAuthorization": True,
-            "docExpansion": "list",
-            "filter": True,
-            "displayRequestDuration": True,
-        },
-    )
-    app.register_blueprint(swagger, url_prefix="/docs")
-
-    @app.get("/openapi.json")
-    def openapi_spec():
-        return jsonify(SPEC)
-
     app.json.ensure_ascii = False   # кириллица в ответах читаема
     app.json.sort_keys = False      # порядок полей как в описании API
     db = Database(settings)
@@ -263,7 +305,10 @@ def create_app(settings: Settings) -> Flask:
             ok = "ok"
         except Exception:
             ok = "error"
-        return jsonify({"status": "ok", "db": ok})
+        response = jsonify({"status": "ok" if ok == "ok" else "error", "db": ok})
+        if ok != "ok":
+            response.status_code = 503
+        return response
 
     @app.post("/auth/register")
     def register():
@@ -301,7 +346,7 @@ def create_app(settings: Settings) -> Flask:
             raise ApiError(401, "Неверный email или пароль")
         return jsonify({"token": tokens.create(row["id"])})
 
-    # ---------- поиск (US-3) ----------
+    # ---------- поиск (US-3) и фильтры с сортировкой (US-9) ----------
 
     @app.get("/trips/search")
     @login_required
@@ -317,6 +362,17 @@ def create_app(settings: Settings) -> Flask:
             day = date.fromisoformat(date_s)
         except ValueError:
             raise bad("Дата в формате YYYY-MM-DD")
+        # необязательные фильтры и сортировка
+        min_seats = query_int("minSeats", "minSeats", 1, MAX_SEATS)
+        max_price = query_int("maxPrice", "maxPrice", 0, MAX_PRICE)
+        depart_after = query_time("departAfter")
+        depart_before = query_time("departBefore")
+        if depart_after and depart_before and depart_after > depart_before:
+            raise bad("departAfter не может быть позже departBefore")
+        sort = request.args.get("sort", "time").strip() or "time"
+        if sort not in SORTS:
+            raise bad("sort: time (по времени) или price (по цене)")
+
         day_start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
         day_end = day_start + timedelta(days=1)
         with db.transaction() as tx:
@@ -327,9 +383,61 @@ def create_app(settings: Settings) -> Flask:
             rows = [r for r in rows
                     if r["from_city"].casefold() == frm.casefold()
                     and r["to_city"].casefold() == to.casefold()]
+            if depart_after:
+                rows = [r for r in rows if from_db(r["departure_at"]) >= depart_after]
+            if depart_before:
+                rows = [r for r in rows if from_db(r["departure_at"]) <= depart_before]
             booked = booked_map(tx, [r["id"] for r in rows])
             result = [trip_json(r, booked.get(r["id"], 0)) for r in rows]
-        return jsonify([t for t in result if t["seatsFree"] > 0])
+        result = [t for t in result if t["seatsFree"] > 0]
+        if min_seats is not None:
+            result = [t for t in result if t["seatsFree"] >= min_seats]
+        if max_price is not None:
+            # поездка без указанной цены под фильтр «цена до» не подходит: цена неизвестна
+            result = [t for t in result if t["price"] is not None and t["price"] <= max_price]
+        if sort == "price":
+            # сначала дешёвые, поездки без цены в конце; при равной цене раньше та, что раньше выезжает
+            result.sort(key=lambda t: (t["price"] is None, t["price"] or 0, t["departureAt"]))
+        return jsonify(result)
+
+    # ---------- профиль (US-10) ----------
+
+    def profile_json(row) -> dict:
+        return {"id": row["id"], "email": row["email"], "name": row["name"],
+                "contact": row["contact"], "about": row["about"]}
+
+    @app.get("/me")
+    @login_required
+    def get_profile():
+        with db.transaction() as tx:
+            row = tx.one("SELECT id, email, name, contact, about FROM users WHERE id = ?", (g.user_id,))
+        return jsonify(profile_json(row))
+
+    @app.patch("/me")
+    @login_required
+    def update_profile():
+        d = json_body()
+        f_name = str_field(d, "name", required=False)
+        f_contact = str_field(d, "contact", required=False)
+        f_about = str_field(d, "about", required=False)
+        if f_name is None and f_contact is None and f_about is None:
+            raise bad("Нет данных для изменения")
+        with db.transaction() as tx:
+            row = tx.one("SELECT id, email, name, contact, about FROM users WHERE id = ?", (g.user_id,))
+            name = row["name"]
+            if f_name is not None:
+                name = f_name.strip()
+                if not name or len(name) > 100:
+                    raise bad("Имя: от 1 до 100 символов")
+            contact, about = row["contact"], row["about"]
+            if f_contact is not None:
+                contact = optional_text(f_contact, "Контакт", 100) or None   # пустая строка очищает поле
+            if f_about is not None:
+                about = optional_text(f_about, "О себе", 300) or None
+            tx.run("UPDATE users SET name = ?, contact = ?, about = ? WHERE id = ?",
+                   (name, contact, about, g.user_id))
+            row = tx.one("SELECT id, email, name, contact, about FROM users WHERE id = ?", (g.user_id,))
+        return jsonify(profile_json(row))
 
     # ---------- мои поездки и брони (US-6) ----------
 
@@ -347,7 +455,8 @@ def create_app(settings: Settings) -> Flask:
         with db.transaction() as tx:
             rows = tx.all(
                 "SELECT b.id AS b_id, b.trip_id, b.passenger_id, b.seats AS b_seats, "
-                "b.created_at AS b_created, t.id, t.driver_id, u.name AS driver_name, t.from_city, "
+                "b.created_at AS b_created, t.id, t.driver_id, u.name AS driver_name, "
+                "u.about AS driver_about, t.from_city, "
                 "t.to_city, t.departure_at, t.seats_total, t.price, t.trip_comment, t.status "
                 "FROM bookings b JOIN trips t ON t.id = b.trip_id JOIN users u ON u.id = t.driver_id "
                 "WHERE b.passenger_id = ? ORDER BY t.departure_at", (g.user_id,))
@@ -397,6 +506,8 @@ def create_app(settings: Settings) -> Flask:
         trip_id = trip_id_param(raw_id)
         with db.transaction() as tx:
             trip = load_trip(tx, trip_id)
+            if trip is not None:
+                trip = with_participant_data(tx, trip, g.user_id)
         if trip is None:
             raise not_found("Поездка не найдена")
         return jsonify(trip)
@@ -487,6 +598,11 @@ def create_app(settings: Settings) -> Flask:
             saved = tx.one("INSERT INTO bookings (trip_id, passenger_id, seats, created_at) "
                            "VALUES (?, ?, ?, ?) RETURNING id, trip_id, passenger_id, seats, created_at",
                            (trip_id, g.user_id, seats, to_db(now())))
+            passenger = tx.one("SELECT name FROM users WHERE id = ?", (g.user_id,))
+            tx.run("INSERT INTO notifications (user_id, trip_id, kind, message, created_at) "
+                   "VALUES (?, ?, 'NEW_BOOKING', ?, ?)",
+                   (trip["driver_id"], trip_id,
+                    f"{passenger['name']} забронировал(а) {seats} мест(а) в поездке", to_db(now())))
         return jsonify(booking_json(saved)), 201
 
     @app.delete("/trips/<raw_id>/bookings")
@@ -502,5 +618,77 @@ def create_app(settings: Settings) -> Flask:
             if removed == 0:
                 raise not_found("У вас нет брони на эту поездку")
         return "", 204
+
+
+    # ---------- отзывы и рейтинг водителей (US-11) ----------
+
+    @app.get("/trips/<raw_id>/reviews")
+    @login_required
+    def trip_reviews(raw_id):
+        trip_id = trip_id_param(raw_id)
+        with db.transaction() as tx:
+            if tx.one("SELECT id FROM trips WHERE id = ?", (trip_id,)) is None:
+                raise not_found("Поездка не найдена")
+            rows = tx.all("SELECT r.id, r.trip_id, r.rating, r.comment, r.created_at, "
+                          "u.name AS passenger_name FROM reviews r JOIN users u ON u.id = r.passenger_id "
+                          "WHERE r.trip_id = ? ORDER BY r.created_at DESC, r.id DESC", (trip_id,))
+        return jsonify([{"id": r["id"], "tripId": r["trip_id"], "rating": r["rating"],
+                         "comment": r["comment"], "passengerName": r["passenger_name"],
+                         "createdAt": iso(from_db(r["created_at"]))} for r in rows])
+
+    @app.post("/trips/<raw_id>/reviews")
+    @login_required
+    def create_review(raw_id):
+        trip_id = trip_id_param(raw_id)
+        d = json_body()
+        rating = int_field(d, "rating")
+        comment = str_field(d, "comment", required=False)
+        if rating is None or not 1 <= rating <= 5:
+            raise bad("Оценка должна быть целым числом от 1 до 5")
+        comment = optional_text(comment, "Комментарий", 500) if comment is not None else None
+        with db.transaction() as tx:
+            trip = tx.one("SELECT id, driver_id, departure_at FROM trips WHERE id = ?", (trip_id,))
+            if trip is None:
+                raise not_found("Поездка не найдена")
+            if trip["driver_id"] == g.user_id:
+                raise conflict("Нельзя оставить отзыв о собственной поездке")
+            if tx.one("SELECT id FROM bookings WHERE trip_id = ? AND passenger_id = ?", (trip_id, g.user_id)) is None:
+                raise ApiError(403, "Оставить отзыв могут только пассажиры этой поездки")
+            if from_db(trip["departure_at"]) > now():
+                raise conflict("Отзыв можно оставить после времени поездки")
+            if tx.one("SELECT id FROM reviews WHERE trip_id = ? AND passenger_id = ?", (trip_id, g.user_id)):
+                raise conflict("Вы уже оставили отзыв об этой поездке")
+            row = tx.one("INSERT INTO reviews (trip_id, passenger_id, driver_id, rating, comment, created_at) "
+                         "VALUES (?, ?, ?, ?, ?, ?) RETURNING id, trip_id, rating, comment, created_at",
+                         (trip_id, g.user_id, trip["driver_id"], rating, comment, to_db(now())))
+            passenger = tx.one("SELECT name FROM users WHERE id = ?", (g.user_id,))
+            tx.run("INSERT INTO notifications (user_id, trip_id, kind, message, created_at) "
+                   "VALUES (?, ?, 'NEW_REVIEW', ?, ?)",
+                   (trip["driver_id"], trip_id, f"{passenger['name']} оставил(а) отзыв о вашей поездке", to_db(now())))
+        return jsonify({"id": row["id"], "tripId": row["trip_id"], "rating": row["rating"],
+                        "comment": row["comment"], "createdAt": iso(from_db(row["created_at"]))}), 201
+
+    # ---------- уведомления в интерфейсе (US-12) ----------
+
+    @app.get("/me/notifications")
+    @login_required
+    def my_notifications():
+        with db.transaction() as tx:
+            rows = tx.all("SELECT id, trip_id, kind, message, created_at, read_at FROM notifications "
+                          "WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100", (g.user_id,))
+        return jsonify([{"id": r["id"], "tripId": r["trip_id"], "kind": r["kind"],
+                         "message": r["message"], "createdAt": iso(from_db(r["created_at"])),
+                         "read": r["read_at"] is not None} for r in rows])
+
+    @app.patch("/me/notifications/<raw_id>/read")
+    @login_required
+    def read_notification(raw_id):
+        notification_id = trip_id_param(raw_id)
+        with db.transaction() as tx:
+            changed = tx.run("UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?",
+                             (to_db(now()), notification_id, g.user_id))
+            if not changed:
+                raise not_found("Уведомление не найдено")
+        return jsonify({"id": notification_id, "read": True})
 
     return app

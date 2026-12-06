@@ -27,7 +27,7 @@ class Settings:
         origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
         return Settings(
             jwt_secret=secret,
-            db_url=os.environ.get("DB_URL", "postgresql://localhost:5432/carpool"),
+            db_url=os.environ.get("DATABASE_URL") or os.environ.get("DB_URL", "postgresql://localhost:5432/carpool"),
             db_user=os.environ.get("DB_USER", "carpool"),
             db_password=os.environ.get("DB_PASSWORD", "carpool"),
             cors_origins=origins or list(DEFAULT_CORS_ORIGINS),

@@ -18,6 +18,8 @@ SCHEMA = [
         email VARCHAR(255) NOT NULL UNIQUE,
         name VARCHAR(100) NOT NULL,
         password_hash VARCHAR(255) NOT NULL,
+        contact VARCHAR(100),
+        about VARCHAR(300),
         created_at {ts} NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS trips (
         id {pk},
@@ -38,6 +40,32 @@ SCHEMA = [
         seats INTEGER NOT NULL,
         created_at {ts} NOT NULL,
         UNIQUE (trip_id, passenger_id))""",
+    """CREATE TABLE IF NOT EXISTS reviews (
+        id {pk},
+        trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        passenger_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        driver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+        comment VARCHAR(500),
+        created_at {ts} NOT NULL,
+        UNIQUE (trip_id, passenger_id))""",
+    """CREATE TABLE IF NOT EXISTS notifications (
+        id {pk},
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        trip_id INTEGER REFERENCES trips(id) ON DELETE CASCADE,
+        kind VARCHAR(40) NOT NULL,
+        message VARCHAR(500) NOT NULL,
+        created_at {ts} NOT NULL,
+        read_at {ts})""",
+    "CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications (user_id, created_at)",
+]
+
+# Для баз, созданных до появления профиля (US-10): CREATE TABLE IF NOT EXISTS не добавляет
+# новые поля в уже существующую таблицу, поэтому в PostgreSQL их добавляем отдельно.
+# SQLite используется только в тестах и каждый раз создаётся заново.
+POSTGRES_MIGRATIONS = [
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS contact VARCHAR(100)",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS about VARCHAR(300)",
 ]
 
 _SQLITE_FMT = "%Y-%m-%d %H:%M:%S"
@@ -87,10 +115,15 @@ class Database:
             from psycopg.rows import dict_row
             u = urlparse(settings.db_url)
             self._psycopg = psycopg
-            self._kwargs = dict(host=u.hostname or "localhost", port=u.port or 5432,
-                                dbname=u.path.lstrip("/") or "carpool",
-                                user=settings.db_user, password=settings.db_password,
-                                row_factory=dict_row)
+            # Render передаёт DATABASE_URL с логином и паролем внутри URI.
+            # Локальный Docker Compose использует DB_URL + DB_USER/DB_PASSWORD.
+            if u.username or u.password:
+                self._kwargs = dict(conninfo=settings.db_url, row_factory=dict_row)
+            else:
+                self._kwargs = dict(host=u.hostname or "localhost", port=u.port or 5432,
+                                    dbname=u.path.lstrip("/") or "carpool",
+                                    user=settings.db_user, password=settings.db_password,
+                                    row_factory=dict_row)
         else:
             self._lock = threading.RLock()
             self._conn = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
@@ -101,6 +134,9 @@ class Database:
         with self.transaction() as tx:
             for stmt in SCHEMA:
                 tx.run(stmt.format(pk=pk, ts=ts))
+            if self.postgres:
+                for stmt in POSTGRES_MIGRATIONS:
+                    tx.run(stmt)
 
     @contextmanager
     def transaction(self):
