@@ -1,11 +1,7 @@
 (function () {
-  const host = window.location.hostname;
-  const isLocal = host === 'localhost' || host === '127.0.0.1';
-
+  // Frontend and API are served from the same Render service.
   window.APP_CONFIG = {
-    API_BASE_URL: isLocal
-      ? 'http://localhost:8080'
-      : 'https://carpool-mvp-api.onrender.com',
+    API_BASE_URL: window.location.origin,
     DEMO_MODE: false,
   };
 })();

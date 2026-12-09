@@ -3,7 +3,9 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 
-from flask import Flask, g, jsonify, request
+from pathlib import Path
+
+from flask import Flask, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from .config import Settings
@@ -230,7 +232,12 @@ def lock_trip(tx, trip_id: int):
 # ---------------- приложение ----------------
 
 def create_app(settings: Settings) -> Flask:
-    app = Flask(__name__)
+    frontend_dir = Path(__file__).resolve().parent.parent / "docs" / "app"
+    app = Flask(__name__, static_folder=str(frontend_dir), static_url_path="")
+    
+    @app.get("/")
+    def frontend_index():
+        return send_from_directory(app.static_folder, "index.html")
     app.json.ensure_ascii = False   # кириллица в ответах читаема
     app.json.sort_keys = False      # порядок полей как в описании API
     db = Database(settings)
